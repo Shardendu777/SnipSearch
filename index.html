@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#050506">
+  <title>TextLens — Find words in photos</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/vendor/tesseract.min.js"></script>
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <!-- AUTH SCREEN (pre-login, full page) -->
+  <section id="auth-view" class="auth-view" hidden>
+    <div class="auth-brand"><a class="brand" href="/"><span class="brand-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.5"/><path d="m16 16 4.2 4.2M8.2 10.8h5.2M10.8 8.2v5.2"/></svg></span><span>text<span class="brand-accent">lens</span></span></a></div>
+    <div class="auth-layout"><div class="auth-story"><div class="eyebrow"><span class="eyebrow-dot"></span> YOUR PRIVATE PHOTO LIBRARY</div><h1>Find the words<br><em>you saved.</em></h1><p>Keep your screenshots and photos together. Search the text inside them whenever you need it.</p><div class="auth-points"><span>✳ &nbsp;Separate photo library for each name</span><span>⌕ &nbsp;Search by a word or sentence</span><span>↑ &nbsp;Upload screenshots in a separate space</span></div></div>
+      <div class="auth-card name-card"><form id="profile-form" class="auth-form"><h2>Who's using TextLens?</h2><p>Enter your name to open your photo library on this PC.</p><label for="profile-name">Your name</label><input id="profile-name" name="username" type="text" autocomplete="username" required minlength="3" maxlength="24" pattern="[A-Za-z0-9_]+" placeholder="3–24 letters, numbers, or _"><p class="auth-help">Use letters, numbers, or underscores. Your name selects your local profile; it is not a password.</p><p id="profile-error" class="auth-error" role="alert" hidden></p><button class="button button-dark auth-submit" type="submit">Open my library <span>→</span></button></form></div></div><div class="auth-footer">TextLens <span>·</span> Your photos stay on this PC.</div>
+  </section>
+
+  <!-- APP SHELL (post-login) -->
+  <header id="app-header" class="topbar" hidden>
+    <a class="brand" href="/" aria-label="TextLens home"><span class="brand-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.5"/><path d="m16 16 4.2 4.2M8.2 10.8h5.2M10.8 8.2v5.2"/></svg></span><span>text<span class="brand-accent">lens</span></span></a>
+    <nav id="main-nav" aria-label="Main navigation">
+      <button class="nav-link active" data-tab="discover" id="tab-btn-discover" type="button">Discover</button>
+      <button class="nav-link" data-tab="gallery" id="tab-btn-gallery" type="button">Gallery</button>
+    </nav>
+    <div class="account-actions">
+      <span id="signed-in-as" class="signed-in-as"></span>
+      <button id="logout-button" class="logout-button" type="button">Switch user</button>
+    </div>
+  </header>
+
+  <main id="app-main" hidden>
+
+    <!-- TAB: DISCOVER -->
+    <section class="tab-panel active" id="tab-discover" role="tabpanel" aria-labelledby="tab-btn-discover">
+      <div class="tab-inner discover-inner">
+        <div class="hero-copy">
+          <div class="eyebrow"><span class="eyebrow-dot"></span> YOUR PRIVATE PHOTO LIBRARY</div>
+          <h1>The words you remember.<br><span>The photo you need.</span></h1>
+          <p>Search the text inside screenshots and photos you've saved. Find that sign, note, menu, or moment in seconds.</p>
+          <div class="search-wrap"><svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.5"/><path d="m16 16 4.2 4.2"/></svg><input id="search-input" type="search" placeholder='Try "open late", "blue line", or "meeting at 3"' autocomplete="off" aria-label="Search words in photos"><button id="search-clear" class="search-clear" type="button" aria-label="Clear search" title="Clear search" hidden>× Clear</button><button id="search-submit" class="search-submit" type="button">Search</button></div>
+          <p id="search-feedback" class="search-feedback" aria-live="polite"></p>
+        </div>
+        <div class="hero-art" aria-hidden="true">
+          <img class="hero-preview-img" src="/hero-preview.jpg" alt="Screenshot search preview">
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB: GALLERY (combined Library + Upload) -->
+    <section class="tab-panel" id="tab-gallery" hidden role="tabpanel" aria-labelledby="tab-btn-gallery">
+      <div class="tab-inner library-inner">
+        <div class="section-heading">
+          <div>
+            <div class="eyebrow small-eyebrow"><span class="eyebrow-dot"></span> YOUR PRIVATE GALLERY</div>
+            <h2 id="library-title">Your saved photos</h2>
+            <p id="results-caption">Search or upload screenshots in this profile.</p>
+          </div>
+          <div class="library-controls">
+            <span id="result-count" class="result-count"></span>
+            <button class="button button-dark gallery-upload-btn" data-open-upload type="button">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M5 14v5h14v-5"/></svg>
+              <span>Upload screenshot</span>
+            </button>
+          </div>
+        </div>
+        <div id="photo-grid" class="photo-grid" aria-live="polite"></div>
+        <div id="empty-state" class="empty-state" hidden>
+          <div class="empty-icon">⌕</div>
+          <h3 id="empty-title">A little quiet in here</h3>
+          <p id="empty-copy">Be the first to share a photo. Its words will be ready to find.</p>
+          <button id="empty-reset" class="button button-light" type="button" hidden>Clear search and browse all photos</button>
+          <button id="reindex-photos" class="button button-light" type="button" hidden>Re-read my screenshots</button>
+          <button class="button button-dark" data-open-upload type="button">Upload a screenshot</button>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Upload dialog (triggered from Gallery) -->
+  <dialog id="upload-dialog" class="upload-dialog">
+    <form id="upload-form">
+      <button class="dialog-close" type="button" aria-label="Close">×</button>
+      <div class="eyebrow small-eyebrow"><span class="eyebrow-dot"></span> PRIVATE UPLOAD</div>
+      <h2>Save a screenshot</h2>
+      <p class="dialog-lede">Choose a photo. TextLens will add it to your gallery and read its text automatically.</p>
+      <label class="dropzone" id="dropzone">
+        <input id="file-input" type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
+        <span class="drop-icon">↑</span>
+        <strong id="file-label">Choose a screenshot or drop it here</strong>
+        <small>JPG, PNG, WebP or GIF · up to 15 MB</small>
+      </label>
+      <div id="selected-file-preview" class="selected-file-preview" hidden>
+        <img id="upload-preview" alt="Preview of selected photo">
+        <span id="selected-file-name"></span>
+      </div>
+      <div class="share-notice"><span>◎</span><p>Only you can see this screenshot and the text found in it.</p></div>
+      <div id="upload-progress" class="upload-progress" hidden>
+        <div class="progress-top"><span id="progress-label">Getting your screenshot ready…</span><span id="progress-percent">0%</span></div>
+        <div class="progress-track"><span id="progress-bar"></span></div>
+      </div>
+      <p id="upload-error" class="upload-error" role="alert" hidden></p>
+      <button id="submit-upload" class="button button-dark submit-upload" type="submit">Upload screenshot <span>→</span></button>
+    </form>
+  </dialog>
+
+  <!-- Photo detail dialog (kept as modal) -->
+  <dialog id="photo-dialog" class="photo-dialog"><button class="dialog-close" type="button" aria-label="Close">×</button><img id="detail-image" alt=""><div class="detail-body"><span id="detail-owner" class="detail-owner"></span><h2 id="detail-title"></h2><div class="detail-tag"><span class="eyebrow-dot"></span> WORDS FOUND IN THIS PHOTO</div><p id="detail-text" class="detail-text"></p><div class="reread-row"><button id="reread-ocr" class="button button-light" type="button">↻ Improve text reading</button><span id="reread-status" role="status"></span></div><p id="detail-date" class="detail-date"></p></div></dialog>
+
+</body>
+</html>

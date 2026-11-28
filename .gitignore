@@ -1,0 +1,13 @@
+# Local accounts, photos, and OCR index must stay on this PC.
+data/
+
+# Local Windows packaging/build artifacts.
+.build-tools/
+build/
+dist/
+vendor-download/
+__pycache__/
+*.py[cod]
+TextLens.exe
+TextLens-Offline-Windows.zip
+.vercel/

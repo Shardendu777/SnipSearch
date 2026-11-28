@@ -1,0 +1,12 @@
+TextLens Offline for Windows
+
+1. Double-click TextLens.exe to open the app in its own window.
+2. Enter a profile name (3-24 letters, numbers, or underscores).
+3. Choose a screenshot to save it, then search for words in its text.
+4. Your profiles and photos are stored in the data folder beside TextLens.exe.
+
+OCR works offline. Photos and profile data are not sent to a website or server.
+A name selects a profile but is not a password. Anyone using this Windows account
+who knows a profile name can open it. Protect your Windows account to keep files private.
+
+Keep the data folder if you want to keep your saved profiles and photos.
