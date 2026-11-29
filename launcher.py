@@ -6,18 +6,14 @@ import http.client
 import logging
 import threading
 import time
-import tkinter as tk
+import ctypes
 import webview
-from tkinter import messagebox
 
 from server import DATA_DIR, Handler, TextLensHTTPServer, connect_db
 
 
 def show_error(message: str) -> None:
-    root = tk.Tk()
-    root.withdraw()
-    messagebox.showerror("TextLens", message)
-    root.destroy()
+    ctypes.windll.user32.MessageBoxW(None, message, "TextLens", 0x10)
 
 
 def main() -> None:

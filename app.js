@@ -5,7 +5,6 @@ const uploadDialog = $("#upload-dialog");
 const photoDialog = $("#photo-dialog");
 let photos = [];
 let allPhotos = [];
-let searchTimer;
 let selectedFile = null;
 let currentUser = null;
 let searchRequestId = 0;
@@ -43,7 +42,8 @@ function showPrivateLibrary(user) {
   $("#app-main").hidden = false;
   $("#signed-in-as").textContent = user.username;
   switchTab("discover");
-  loadPhotos();
+  showSearchPrompt();
+  loadPhotoIndex();
 }
 
 function showAuth() {
@@ -101,6 +101,30 @@ function timeAgo(value) {
   return days < 7 ? `${days} day${days === 1 ? "" : "s"} ago` : new Date(value).toLocaleDateString();
 }
 
+function showSearchPrompt() {
+  photos = [];
+  grid.replaceChildren();
+  grid.hidden = true;
+  $("#result-count").textContent = "";
+  $("#results-caption").textContent = "Search your photos from Discover.";
+  $("#empty-title").textContent = "Ready when you are";
+  $("#empty-copy").textContent = "Enter a word or phrase on Discover and click Search to see related photos.";
+  $("#empty-reset").hidden = true;
+  $("#reindex-photos").hidden = true;
+  $("#empty-state").hidden = false;
+}
+
+async function loadPhotoIndex() {
+  try {
+    const response = await fetch("/api/photos?q=");
+    if (!response.ok) return;
+    const data = await response.json();
+    allPhotos = data.photos || [];
+  } catch (_) {
+    // The search action reports library connection errors to the user.
+  }
+}
+
 // ── LIBRARY ─────────────────────────────────────────────────────
 function renderPhotos(items, query = "") {
   photos = items;
@@ -151,35 +175,32 @@ async function loadPhotos(query = "") {
 // ── SEARCH ──────────────────────────────────────────────────────
 function syncSearchClear() { $("#search-clear").hidden = !searchInput.value; }
 
-async function submitSearch() {
-  clearTimeout(searchTimer);
+async function submitSearch({ navigateToGallery = false } = {}) {
   const q = searchInput.value.trim();
   await loadPhotos(q);
-  if (q) switchTab("gallery"); // navigate to matching pictures only when Search is submitted
+  if (navigateToGallery && q && $("#tab-discover").classList.contains("active")) {
+    switchTab("gallery");
+  }
 }
 
 searchInput.addEventListener("input", () => {
   syncSearchClear();
-  clearTimeout(searchTimer);
-  searchTimer = setTimeout(() => {
-    const q = searchInput.value.trim();
-    loadPhotos(q);
-  }, 240);
+  showSearchPrompt();
+  $("#search-feedback").textContent = "";
 });
-searchInput.addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); submitSearch(); } });
-$("#search-submit").addEventListener("click", submitSearch);
+$("#search-submit").addEventListener("click", () => submitSearch({ navigateToGallery: true }));
 $("#search-clear").addEventListener("click", () => {
-  clearTimeout(searchTimer);
   searchInput.value = "";
   syncSearchClear();
-  loadPhotos();
+  showSearchPrompt();
+  $("#search-feedback").textContent = "";
   searchInput.focus();
 });
 $("#empty-reset").addEventListener("click", () => {
-  clearTimeout(searchTimer);
   searchInput.value = "";
   syncSearchClear();
-  loadPhotos("");
+  showSearchPrompt();
+  $("#search-feedback").textContent = "";
   searchInput.focus();
 });
 
