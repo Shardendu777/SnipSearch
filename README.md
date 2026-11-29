@@ -1,4 +1,4 @@
-# TextLens
+# SnipSearch
 
 TextLens is a local photo and screenshot library. Choose a profile name, upload an image, and TextLens reads its visible text with OCR. Search by a word or sentence to find images saved to that profile on this PC.
 
