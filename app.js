@@ -151,11 +151,11 @@ async function loadPhotos(query = "") {
 // ── SEARCH ──────────────────────────────────────────────────────
 function syncSearchClear() { $("#search-clear").hidden = !searchInput.value; }
 
-function submitSearch() {
+async function submitSearch() {
   clearTimeout(searchTimer);
   const q = searchInput.value.trim();
-  loadPhotos(q);
-  if (q) switchTab("gallery"); // auto-navigate to results
+  await loadPhotos(q);
+  if (q) switchTab("gallery"); // navigate to matching pictures only when Search is submitted
 }
 
 searchInput.addEventListener("input", () => {
@@ -164,7 +164,6 @@ searchInput.addEventListener("input", () => {
   searchTimer = setTimeout(() => {
     const q = searchInput.value.trim();
     loadPhotos(q);
-    if (q) switchTab("gallery");
   }, 240);
 });
 searchInput.addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); submitSearch(); } });

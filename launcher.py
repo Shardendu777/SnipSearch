@@ -69,9 +69,9 @@ def main() -> None:
         webview.create_window(
             "TextLens — Your private photo library",
             url,
-            width=1280,
-            height=900,
-            min_size=(850, 620),
+            width=1240,
+            height=800,
+            resizable=False,
         )
         webview.start(gui="edgechromium")
     except Exception as error:
