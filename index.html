@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" type="image/svg+xml" href="/logo.svg">
   <meta name="theme-color" content="#050506">
   <title>TextLens — Find words in photos</title>
   <link rel="stylesheet" href="/styles.css">
@@ -12,17 +13,18 @@
 <body>
   <!-- AUTH SCREEN (pre-login, full page) -->
   <section id="auth-view" class="auth-view" hidden>
-    <div class="auth-brand"><a class="brand" href="/"><span class="brand-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.5"/><path d="m16 16 4.2 4.2M8.2 10.8h5.2M10.8 8.2v5.2"/></svg></span><span>text<span class="brand-accent">lens</span></span></a></div>
+    <div class="auth-brand"><a class="brand" href="/"><span class="brand-mark"><img src="/logo.svg" alt=""></span><span>text<span class="brand-accent">lens</span></span></a></div>
     <div class="auth-layout"><div class="auth-story"><div class="eyebrow"><span class="eyebrow-dot"></span> YOUR PRIVATE PHOTO LIBRARY</div><h1>Find the words<br><em>you saved.</em></h1><p>Keep your screenshots and photos together. Search the text inside them whenever you need it.</p><div class="auth-points"><span>✳ &nbsp;Separate photo library for each name</span><span>⌕ &nbsp;Search by a word or sentence</span><span>↑ &nbsp;Upload screenshots in a separate space</span></div></div>
       <div class="auth-card name-card"><form id="profile-form" class="auth-form"><h2>Who's using TextLens?</h2><p>Enter your name to open your photo library on this PC.</p><label for="profile-name">Your name</label><input id="profile-name" name="username" type="text" autocomplete="username" required minlength="3" maxlength="24" pattern="[A-Za-z0-9_]+" placeholder="3–24 letters, numbers, or _"><p class="auth-help">Use letters, numbers, or underscores. Your name selects your local profile; it is not a password.</p><p id="profile-error" class="auth-error" role="alert" hidden></p><button class="button button-dark auth-submit" type="submit">Open my library <span>→</span></button></form></div></div><div class="auth-footer">TextLens <span>·</span> Your photos stay on this PC.</div>
   </section>
 
   <!-- APP SHELL (post-login) -->
   <header id="app-header" class="topbar" hidden>
-    <a class="brand" href="/" aria-label="TextLens home"><span class="brand-mark"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.5"/><path d="m16 16 4.2 4.2M8.2 10.8h5.2M10.8 8.2v5.2"/></svg></span><span>text<span class="brand-accent">lens</span></span></a>
+    <a class="brand" href="/" aria-label="TextLens home"><span class="brand-mark"><img src="/logo.svg" alt=""></span><span>text<span class="brand-accent">lens</span></span></a>
     <nav id="main-nav" aria-label="Main navigation">
       <button class="nav-link active" data-tab="discover" id="tab-btn-discover" type="button">Discover</button>
       <button class="nav-link" data-tab="gallery" id="tab-btn-gallery" type="button">Gallery</button>
+      <button class="nav-link" data-tab="settings" id="tab-btn-settings" type="button">Settings</button>
     </nav>
     <div class="account-actions">
       <span id="signed-in-as" class="signed-in-as"></span>
@@ -48,6 +50,26 @@
       </div>
     </section>
 
+    <!-- TAB: SETTINGS -->
+    <section class="tab-panel" id="tab-settings" hidden role="tabpanel" aria-labelledby="tab-btn-settings">
+      <div class="tab-inner settings-inner">
+        <div class="eyebrow small-eyebrow"><span class="eyebrow-dot"></span> YOUR PREFERENCES</div>
+        <h2>Screenshot folder</h2>
+        <p class="settings-lede">Allow TextLens to read screenshots directly from a folder you choose. It reads existing images, then checks for new files automatically while your library is open. The images stay in that folder; TextLens saves their searchable text in your profile.</p>
+        <div class="settings-card">
+          <div class="settings-copy"><strong id="folder-access-title">Folder access is off</strong><p id="folder-access-description">Your manually uploaded photos are always available. Choose a folder to read screenshots directly without copying them into TextLens.</p></div>
+          <div class="settings-actions">
+            <button id="enable-folder-access" class="button button-dark" type="button">Choose screenshot folder</button>
+            <button id="change-folder" class="button button-light" type="button" hidden>Change folder</button>
+            <button id="scan-folder-now" class="button button-light" type="button" hidden>Scan folder now</button>
+            <button id="disable-folder-access" class="button button-light" type="button" hidden>Turn off access</button>
+          </div>
+          <p id="folder-access-status" class="settings-status" role="status" aria-live="polite"></p>
+        </div>
+        <p class="settings-note">TextLens only reads supported image files in the folder you select. It does not monitor other folders or make image copies. With access off, those folder photos are unavailable until you turn access back on. Manually uploaded photos remain in your library.</p>
+      </div>
+    </section>
+
     <!-- TAB: GALLERY (combined Library + Upload) -->
     <section class="tab-panel" id="tab-gallery" hidden role="tabpanel" aria-labelledby="tab-btn-gallery">
       <div class="tab-inner library-inner">
@@ -66,6 +88,10 @@
           </div>
         </div>
         <div id="photo-grid" class="photo-grid" aria-live="polite"></div>
+        <div id="gallery-pagination" class="gallery-pagination" hidden>
+          <span id="gallery-page-summary" class="gallery-page-summary"></span>
+          <button id="load-more-photos" class="button button-light" type="button">Load more photos</button>
+        </div>
         <div id="empty-state" class="empty-state" hidden>
           <div class="empty-icon">⌕</div>
           <h3 id="empty-title">A little quiet in here</h3>

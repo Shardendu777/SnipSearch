@@ -3,15 +3,26 @@ const grid = $("#photo-grid");
 const searchInput = $("#search-input");
 const uploadDialog = $("#upload-dialog");
 const photoDialog = $("#photo-dialog");
+const PAGE_SIZE = 100;
 let photos = [];
-let allPhotos = [];
+let totalPhotos = 0;
+let libraryTotal = 0;
+let currentQuery = "";
 let selectedFile = null;
 let currentUser = null;
 let searchRequestId = 0;
+let profileGeneration = 0;
 let activePhoto = null;
+let folderAccessEnabled = false;
+let folderScanInProgress = false;
+let folderOcrInProgress = false;
+let pendingFolderOcr = [];
+let queuedFolderOcrIds = new Set();
+let folderOcrSessionCompleted = 0;
+let folderOcrSessionTotal = 0;
 
 // ── TAB MANAGEMENT ──────────────────────────────────────────────
-const TAB_IDS = ["discover", "gallery"];
+const TAB_IDS = ["discover", "gallery", "settings"];
 
 function switchTab(tabName) {
   TAB_IDS.forEach((id) => {
@@ -26,7 +37,12 @@ function switchTab(tabName) {
 
 document.getElementById("main-nav").addEventListener("click", (event) => {
   const btn = event.target.closest("[data-tab]");
-  if (btn) switchTab(btn.dataset.tab);
+  if (btn) {
+    switchTab(btn.dataset.tab);
+    if (btn.dataset.tab === "gallery" && (!photos.length || currentQuery !== searchInput.value.trim())) {
+      loadPhotos(searchInput.value.trim());
+    }
+  }
 });
 
 // Open upload dialog from Gallery header or empty state
@@ -36,22 +52,51 @@ document.querySelectorAll("[data-open-upload]").forEach((button) => {
 
 // ── AUTH ────────────────────────────────────────────────────────
 function showPrivateLibrary(user) {
+  profileGeneration++;
+  resetProfileView();
   currentUser = user;
   $("#auth-view").hidden = true;
   $("#app-header").hidden = false;
   $("#app-main").hidden = false;
   $("#signed-in-as").textContent = user.username;
   switchTab("discover");
-  showSearchPrompt();
   loadPhotoIndex();
+  refreshFolderSettings(true);
 }
 
 function showAuth() {
+  profileGeneration++;
   currentUser = null;
+  resetProfileView();
   $("#auth-view").hidden = false;
   $("#app-header").hidden = true;
   $("#app-main").hidden = true;
   $("#profile-error").hidden = true;
+}
+
+function resetProfileView() {
+  searchRequestId++;
+  folderAccessEnabled = false;
+  pendingFolderOcr = [];
+  queuedFolderOcrIds = new Set();
+  folderOcrSessionCompleted = 0;
+  folderOcrSessionTotal = 0;
+  photos = [];
+  totalPhotos = 0;
+  libraryTotal = 0;
+  currentQuery = "";
+  activePhoto = null;
+  if (photoDialog.open) photoDialog.close();
+  if (uploadDialog.open) uploadDialog.close();
+  selectedFile = null;
+  $("#upload-form").reset();
+  $("#upload-preview").removeAttribute("src");
+  $("#selected-file-preview").hidden = true;
+  $("#upload-progress").hidden = true;
+  searchInput.value = "";
+  syncSearchClear();
+  $("#search-feedback").textContent = "";
+  showSearchPrompt();
 }
 
 async function selectProfile(form) {
@@ -86,6 +131,172 @@ $("#logout-button").addEventListener("click", async () => {
   showAuth();
 });
 
+async function refreshFolderSettings(scanOnStart = false) {
+  const generation = profileGeneration;
+  try {
+    const response = await fetch("/api/screenshot-folder");
+    if (!response.ok || generation !== profileGeneration) return;
+    const setting = await response.json();
+    const enabled = Boolean(setting.enabled);
+    folderAccessEnabled = enabled;
+    $("#folder-access-title").textContent = enabled ? `Access is on · ${setting.folderName || "selected folder"}` : "Folder access is off";
+    $("#folder-access-description").textContent = enabled
+      ? "TextLens automatically reads new supported images from this folder and adds each one after it is read, without copying it into the app."
+      : "Your manually uploaded photos are always available. Choose a folder to read screenshots directly without copying them into TextLens.";
+    $("#enable-folder-access").hidden = enabled;
+    $("#change-folder").hidden = !setting.folderName;
+    $("#scan-folder-now").hidden = !enabled;
+    $("#disable-folder-access").hidden = !enabled;
+    if (scanOnStart && enabled && generation === profileGeneration) {
+      await scanScreenshotFolder("scan", "", { quietIfIdle: true });
+    }
+  } catch {
+    if (generation !== profileGeneration) return;
+    $("#folder-access-status").textContent = "Folder settings could not be loaded. Manual photo uploads still work.";
+  }
+}
+
+async function chooseScreenshotFolder() {
+  const status = $("#folder-access-status");
+  status.textContent = "Choose the folder TextLens may access in the Windows folder picker.";
+  try {
+    if (!window.pywebview?.api?.choose_screenshot_folder) {
+      status.textContent = "Folder access is available in the TextLens desktop app. You can still upload photos manually.";
+      return;
+    }
+    const folderPath = await window.pywebview.api.choose_screenshot_folder();
+    if (!folderPath) {
+      status.textContent = "No folder was selected. Manual photo uploads are still available.";
+      return;
+    }
+    await scanScreenshotFolder("select", folderPath);
+  } catch {
+    status.textContent = "Folder access was not granted. You can still upload photos manually.";
+  }
+}
+
+function showFolderScanStatus(message) {
+  $("#folder-access-status").textContent = message;
+  if ($("#tab-discover").classList.contains("active") && !searchInput.value.trim()) {
+    $("#search-feedback").textContent = message;
+  }
+}
+
+async function scanScreenshotFolder(action = "scan", folderPath = "", options = {}) {
+  if (folderScanInProgress) return;
+  folderScanInProgress = true;
+  const generation = profileGeneration;
+  const quietIfIdle = Boolean(options.quietIfIdle);
+  if (!quietIfIdle) showFolderScanStatus("Checking the selected folder for new screenshots…");
+  const buttons = [$("#enable-folder-access"), $("#change-folder"), $("#scan-folder-now"), $("#disable-folder-access")];
+  buttons.forEach((button) => { button.disabled = true; });
+  try {
+    const response = await fetch("/api/screenshot-folder", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action, folderPath }),
+    });
+    const data = await response.json();
+    if (generation !== profileGeneration) return;
+    if (!response.ok) throw new Error(data.error || "Could not read that folder.");
+    if (action === "disable") {
+      folderAccessEnabled = false;
+      pendingFolderOcr = [];
+      queuedFolderOcrIds = new Set();
+      showFolderScanStatus("Folder access is off. Manually uploaded photos remain in your gallery.");
+      await refreshFolderSettings(false);
+      await loadPhotoIndex();
+      await refreshLoadedPhotos();
+      return;
+    }
+    const added = data.added || [];
+    const pending = data.pendingOcr || [];
+    const cleanedCopies = Number(data.cleanedCopies) || 0;
+    if (quietIfIdle && !added.length && !pending.length && !cleanedCopies) return;
+    if (!folderOcrInProgress && pendingFolderOcr.length === 0) {
+      folderOcrSessionCompleted = 0;
+      folderOcrSessionTotal = 0;
+    }
+    for (const photo of pending) {
+      if (queuedFolderOcrIds.has(photo.id)) continue;
+      queuedFolderOcrIds.add(photo.id);
+      pendingFolderOcr.push(photo);
+      folderOcrSessionTotal++;
+    }
+    await loadPhotoIndex();
+    if (pendingFolderOcr.length || folderOcrInProgress) {
+      showFolderScanStatus(`Reading ${folderOcrSessionCompleted + (folderOcrInProgress ? 1 : 0)} of ${folderOcrSessionTotal} pending photos · ${libraryTotal} in the gallery.`);
+      if (!folderOcrInProgress) void processFolderOcrQueue(generation);
+    } else if (!quietIfIdle) {
+      showFolderScanStatus(added.length
+        ? `Added ${added.length} new screenshots. There are ${libraryTotal} photos in the gallery.`
+        : "No new screenshots found. Your gallery is up to date.");
+    }
+    if (cleanedCopies) {
+      showFolderScanStatus(`Removed ${cleanedCopies} duplicate image ${cleanedCopies === 1 ? "copy" : "copies"} from TextLens storage.`);
+    }
+  } catch (error) {
+    if (generation !== profileGeneration) return;
+    showFolderScanStatus(error.message || "Could not read the selected folder. Manual uploads still work.");
+  } finally {
+    folderScanInProgress = false;
+    buttons.forEach((button) => { button.disabled = false; });
+  }
+}
+
+async function processFolderOcrQueue(generation) {
+  if (folderOcrInProgress) return;
+  folderOcrInProgress = true;
+  let failed = 0;
+  try {
+    while (pendingFolderOcr.length) {
+      if (generation !== profileGeneration) return;
+      const photo = pendingFolderOcr.shift();
+      showFolderScanStatus(`Reading ${folderOcrSessionCompleted + 1} of ${folderOcrSessionTotal} pending photos · ${libraryTotal} in the gallery.`);
+      try {
+        const imageResponse = await fetch(photo.url);
+        if (!imageResponse.ok) throw new Error("Could not open screenshot.");
+        const blob = await imageResponse.blob();
+        if (generation !== profileGeneration) return;
+        const file = new File([blob], photo.name || "screenshot.png", { type: blob.type || "image/png" });
+        const result = await readTextWithOcr(file, () => {}, { fast: true });
+        if (generation !== profileGeneration) return;
+        const ocrResponse = await fetch(`/api/photos/${photo.id}/ocr`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: result.text }),
+        });
+        if (!ocrResponse.ok) throw new Error("Could not save screenshot text.");
+        await loadPhotoIndex();
+        await refreshLoadedPhotos();
+      } catch (error) {
+        failed++;
+        console.warn("Could not read screenshot from the selected folder.", error);
+      } finally {
+        queuedFolderOcrIds.delete(photo.id);
+        folderOcrSessionCompleted++;
+      }
+    }
+    if (generation !== profileGeneration) return;
+    await refreshFolderSettings(false);
+    showFolderScanStatus(`Folder scan complete. ${libraryTotal} photos are available in the gallery.${failed ? ` ${failed} photos will be retried automatically.` : ""}`);
+  } finally {
+    folderOcrInProgress = false;
+    if (pendingFolderOcr.length && currentUser) void processFolderOcrQueue(profileGeneration);
+  }
+}
+
+// Check for new files in the selected folder while the user's library is open.
+// The server deduplicates known paths, so only new images are sent to OCR.
+window.setInterval(() => {
+  if (currentUser && folderAccessEnabled) {
+    scanScreenshotFolder("scan", "", { quietIfIdle: true });
+  }
+}, 5000);
+
+$("#enable-folder-access").addEventListener("click", chooseScreenshotFolder);
+$("#change-folder").addEventListener("click", chooseScreenshotFolder);
+$("#scan-folder-now").addEventListener("click", () => scanScreenshotFolder("scan"));
+$("#disable-folder-access").addEventListener("click", () => scanScreenshotFolder("disable"));
+
 // ── UTILITIES ───────────────────────────────────────────────────
 function escapeHtml(value = "") {
   return String(value).replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
@@ -102,9 +313,13 @@ function timeAgo(value) {
 }
 
 function showSearchPrompt() {
+  searchRequestId++;
   photos = [];
+  totalPhotos = 0;
+  currentQuery = searchInput.value.trim();
   grid.replaceChildren();
   grid.hidden = true;
+  $("#gallery-pagination").hidden = true;
   $("#result-count").textContent = "";
   $("#results-caption").textContent = "Search your photos from Discover.";
   $("#empty-title").textContent = "Ready when you are";
@@ -115,63 +330,121 @@ function showSearchPrompt() {
 }
 
 async function loadPhotoIndex() {
+  const generation = profileGeneration;
   try {
-    const response = await fetch("/api/photos?q=");
-    if (!response.ok) return;
+    const response = await fetch("/api/photos?q=&offset=0&limit=1");
+    if (!response.ok || generation !== profileGeneration) return;
     const data = await response.json();
-    allPhotos = data.photos || [];
+    if (generation !== profileGeneration) return;
+    libraryTotal = Number(data.total) || 0;
   } catch (_) {
     // The search action reports library connection errors to the user.
   }
 }
 
-// ── LIBRARY ─────────────────────────────────────────────────────
-function renderPhotos(items, query = "") {
-  photos = items;
-  if (!query) allPhotos = items;
-  $("#result-count").textContent = query ? `${items.length} ${items.length === 1 ? "photo" : "photos"} found` : `${items.length} ${items.length === 1 ? "photo" : "photos"}`;
-  $("#results-caption").textContent = query ? `Showing your photos that contain "${query}".` : "Search only the photos in this profile.";
-  $("#empty-title").textContent = query ? "No words found" : "Your library is ready";
-  $("#empty-copy").textContent = query ? "No saved text matches this search. Clear it to browse your screenshots, then open one and choose Improve text reading if OCR missed the words." : "Upload a screenshot above. Its words will be ready to search here.";
-  $("#empty-reset").hidden = !query || items.length > 0;
-  $("#reindex-photos").hidden = !query || items.length > 0 || allPhotos.length === 0;
-  $("#empty-state").hidden = items.length !== 0;
-  grid.hidden = items.length === 0;
-  grid.innerHTML = items.map((photo, index) => {
-    const title = photo.caption || photo.name || "Untitled photo";
-    const text = photo.excerpt || photo.text || "No readable text was found in this photo.";
-    const initial = (photo.owner || "C").trim().charAt(0).toUpperCase() || "C";
-    const match = query && photo.match ? `<div class="match-preview">"${escapeHtml(photo.match)}"</div>` : "";
-    return `<article class="photo-tile" tabindex="0" role="button" data-photo-index="${index}" aria-label="View ${escapeHtml(title)}"><div class="tile-image"><img src="${escapeHtml(photo.url)}" alt="${escapeHtml(title)}" loading="lazy"><span class="tile-tag">✳ OCR indexed</span></div><div class="tile-body"><h3>${escapeHtml(title)}</h3><p class="tile-snippet">${escapeHtml(text)}</p>${match}<div class="tile-footer"><span class="tile-owner"><span class="mini-avatar">▣</span>Private to you</span><span>${escapeHtml(timeAgo(photo.createdAt))}</span></div></div></article>`;
-  }).join("");
+function photoTileMarkup(photo, index, query) {
+  const title = photo.caption || photo.name || "Untitled photo";
+  const text = photo.excerpt || photo.text || "No readable text was found in this photo.";
+  const match = query && photo.match ? `<div class="match-preview">"${escapeHtml(photo.match)}"</div>` : "";
+  return `<article class="photo-tile" tabindex="0" role="button" data-photo-index="${index}" aria-label="View ${escapeHtml(title)}"><div class="tile-image"><img src="${escapeHtml(photo.url)}" alt="${escapeHtml(title)}" loading="lazy"><span class="tile-tag">✳ OCR indexed</span></div><div class="tile-body"><h3>${escapeHtml(title)}</h3><p class="tile-snippet">${escapeHtml(text)}</p>${match}<div class="tile-footer"><span class="tile-owner"><span class="mini-avatar">▣</span>Private to you</span><span>${escapeHtml(timeAgo(photo.createdAt))}</span></div></div></article>`;
 }
 
-async function loadPhotos(query = "") {
+function renderPhotos(items, query = "", { append = false, total = 0 } = {}) {
+  const startIndex = append ? photos.length : 0;
+  photos = append ? photos.concat(items) : items;
+  totalPhotos = Number(total) || 0;
+  currentQuery = query;
+  if (!query) libraryTotal = totalPhotos;
+  $("#result-count").textContent = query
+    ? `${totalPhotos} ${totalPhotos === 1 ? "match" : "matches"}`
+    : `${totalPhotos} ${totalPhotos === 1 ? "photo" : "photos"}`;
+  $("#results-caption").textContent = query
+    ? `Showing ${photos.length} of ${totalPhotos} photos matching "${query}".`
+    : `Showing ${photos.length} of ${totalPhotos} photos in this profile.`;
+  $("#empty-title").textContent = query ? "No words found" : "Your library is ready";
+  $("#empty-copy").textContent = query ? "No saved text matches this search. Clear it to browse your screenshots, then open one and choose Improve text reading if OCR missed the words." : "Upload a screenshot above. Its words will be ready to find here.";
+  $("#empty-reset").hidden = !query || photos.length > 0;
+  $("#reindex-photos").hidden = !query || photos.length > 0 || libraryTotal === 0;
+  $("#empty-state").hidden = photos.length !== 0;
+  grid.hidden = photos.length === 0;
+  const markup = items.map((photo, index) => photoTileMarkup(photo, startIndex + index, query)).join("");
+  if (append) grid.insertAdjacentHTML("beforeend", markup);
+  else grid.innerHTML = markup;
+  $("#gallery-pagination").hidden = photos.length === 0 || photos.length >= totalPhotos;
+  $("#gallery-page-summary").textContent = `Showing ${photos.length} of ${totalPhotos}`;
+}
+
+async function loadPhotos(query = "", { append = false } = {}) {
+  const normalizedQuery = query.trim();
+  if (append && normalizedQuery !== currentQuery) return false;
   const requestId = ++searchRequestId;
-  $("#search-feedback").textContent = query ? `Searching your photos for "${query}"…` : "";
+  const generation = profileGeneration;
+  const offset = append ? photos.length : 0;
+  if (!append) currentQuery = normalizedQuery;
+  $("#search-feedback").textContent = normalizedQuery ? `Searching your photos for "${normalizedQuery}"…` : "";
   try {
-    const response = await fetch(`/api/photos?q=${encodeURIComponent(query)}`);
+    const response = await fetch(`/api/photos?q=${encodeURIComponent(normalizedQuery)}&offset=${offset}&limit=${PAGE_SIZE}`);
     if (!response.ok) throw new Error("Could not reach the photo library.");
     const data = await response.json();
-    if (requestId !== searchRequestId) return;
-    renderPhotos(data.photos || [], query);
-    if (query) {
-      const count = (data.photos || []).length;
-      $("#search-feedback").textContent = count
-        ? `Found ${count} ${count === 1 ? "photo" : "photos"} matching "${query}".`
-        : `No saved text matches "${query}". Clear search and re-read a photo if its text was missed.`;
+    if (requestId !== searchRequestId || generation !== profileGeneration) return false;
+    renderPhotos(data.photos || [], normalizedQuery, { append, total: data.total });
+    if (normalizedQuery) {
+      $("#search-feedback").textContent = data.total
+        ? `Found ${data.total} ${data.total === 1 ? "photo" : "photos"} matching "${normalizedQuery}".`
+        : `No saved text matches "${normalizedQuery}". Clear search and re-read a photo if its text was missed.`;
     }
+    return true;
   } catch (error) {
-    if (requestId !== searchRequestId) return;
-    grid.hidden = true;
-    $("#empty-state").hidden = false;
-    $("#empty-title").textContent = "Could not load the library";
-    $("#empty-copy").textContent = "Start the TextLens server and refresh this page.";
-    $("#result-count").textContent = "";
-    $("#search-feedback").textContent = query ? "Search could not reach your private library. Check that the server is running." : "";
+    if (requestId !== searchRequestId || generation !== profileGeneration) return false;
+    if (!append) {
+      grid.hidden = true;
+      $("#empty-state").hidden = false;
+      $("#empty-title").textContent = "Could not load the library";
+      $("#empty-copy").textContent = "Start the TextLens server and refresh this page.";
+      $("#result-count").textContent = "";
+      $("#gallery-pagination").hidden = true;
+    }
+    $("#search-feedback").textContent = normalizedQuery ? "Search could not reach your private library. Check that the server is running." : "";
+    return false;
   }
 }
 
+async function refreshLoadedPhotos(minimumCount = 0) {
+  const query = searchInput.value.trim();
+  const targetCount = Math.max(photos.length, minimumCount);
+  if (!await loadPhotos(query) || currentQuery !== query) return;
+  while (photos.length < targetCount && photos.length < totalPhotos && currentQuery === query) {
+    if (!await loadPhotos(query, { append: true })) break;
+  }
+}
+
+async function fetchAllPhotos(query = "") {
+  const generation = profileGeneration;
+  const collected = [];
+  let total = 0;
+  do {
+    const response = await fetch(`/api/photos?q=${encodeURIComponent(query)}&offset=${collected.length}&limit=${PAGE_SIZE}`);
+    if (!response.ok) throw new Error("Could not load all photos in this profile.");
+    const data = await response.json();
+    if (generation !== profileGeneration) return [];
+    total = Number(data.total) || 0;
+    const page = data.photos || [];
+    if (!page.length) break;
+    collected.push(...page);
+  } while (collected.length < total);
+  return collected;
+}
+
+$("#load-more-photos").addEventListener("click", async () => {
+  const button = $("#load-more-photos");
+  if (button.disabled || photos.length >= totalPhotos) return;
+  button.disabled = true;
+  try {
+    await loadPhotos(currentQuery, { append: true });
+  } finally {
+    button.disabled = false;
+  }
+});
 // ── SEARCH ──────────────────────────────────────────────────────
 function syncSearchClear() { $("#search-clear").hidden = !searchInput.value; }
 
@@ -237,10 +510,12 @@ photoDialog.addEventListener("click", (event) => {
 // ── RE-INDEX / RE-READ ──────────────────────────────────────────
 $("#reindex-photos").addEventListener("click", async () => {
   const button = $("#reindex-photos");
-  if (!allPhotos.length) return;
+  const generation = profileGeneration;
   button.disabled = true;
   try {
+    const allPhotos = await fetchAllPhotos("");
     for (let i = 0; i < allPhotos.length; i++) {
+      if (generation !== profileGeneration) return;
       const photo = allPhotos[i];
       $("#search-feedback").textContent = `Re-reading screenshot ${i + 1} of ${allPhotos.length}…`;
       const imageResponse = await fetch(photo.url);
@@ -248,15 +523,19 @@ $("#reindex-photos").addEventListener("click", async () => {
       const blob = await imageResponse.blob();
       const file = new File([blob], photo.name || "screenshot.png", { type: blob.type || "image/png" });
       const result = await readTextWithOcr(file, (label) => {
-        $("#search-feedback").textContent = `Screenshot ${i + 1} of ${allPhotos.length}: ${label}`;
+        if (generation === profileGeneration) {
+          $("#search-feedback").textContent = `Screenshot ${i + 1} of ${allPhotos.length}: ${label}`;
+        }
       });
+      if (generation !== profileGeneration) return;
       const response = await fetch(`/api/photos/${photo.id}/ocr`, {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: result.text }),
       });
       if (!response.ok) throw new Error(`Could not update ${photo.caption || photo.name}.`);
     }
-    await loadPhotos(searchInput.value.trim());
+    if (generation === profileGeneration) await refreshLoadedPhotos();
   } catch (error) {
+    if (generation !== profileGeneration) return;
     $("#search-feedback").textContent = error.message || "Could not re-read your screenshots.";
   } finally {
     button.disabled = false;
@@ -265,26 +544,35 @@ $("#reindex-photos").addEventListener("click", async () => {
 
 $("#reread-ocr").addEventListener("click", async () => {
   if (!activePhoto) return;
+  const generation = profileGeneration;
+  const photo = activePhoto;
+  const photoId = photo.id;
   const button = $("#reread-ocr");
   const status = $("#reread-status");
   button.disabled = true;
   status.textContent = "Opening your screenshot…";
   try {
-    const imageResponse = await fetch(activePhoto.url);
+    const imageResponse = await fetch(photo.url);
     if (!imageResponse.ok) throw new Error("Could not open this screenshot.");
     const blob = await imageResponse.blob();
-    const file = new File([blob], activePhoto.name || "screenshot.png", { type: blob.type || "image/png" });
-    const result = await readTextWithOcr(file, (label) => { status.textContent = label; });
-    const response = await fetch(`/api/photos/${activePhoto.id}/ocr`, {
+    const file = new File([blob], photo.name || "screenshot.png", { type: blob.type || "image/png" });
+    const result = await readTextWithOcr(file, (label) => {
+      if (generation === profileGeneration) status.textContent = label;
+    });
+    if (generation !== profileGeneration) return;
+    const response = await fetch(`/api/photos/${photoId}/ocr`, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: result.text }),
     });
     const data = await response.json();
+    if (generation !== profileGeneration) return;
     if (!response.ok) throw new Error(data.error || "Could not update the recognized text.");
+    if (activePhoto?.id !== photoId) return;
     activePhoto = data.photo;
     $("#detail-text").textContent = activePhoto.text || "No readable text was found in this photo.";
     status.textContent = result.text ? `Updated · ${Math.round(result.confidence)}% confidence` : "No readable text found. Try a clearer image.";
-    await loadPhotos(searchInput.value.trim());
+    await refreshLoadedPhotos();
   } catch (error) {
+    if (generation !== profileGeneration) return;
     status.textContent = error.message || "Could not improve the text reading.";
   } finally {
     button.disabled = false;
@@ -397,67 +685,99 @@ async function prepareOcrImages(file) {
   }
 }
 
-async function readTextWithOcr(file, onProgress = () => {}) {
+let sharedOcrWorkerPromise = null;
+let activeOcrProgress = () => {};
+let ocrTaskQueue = Promise.resolve();
+
+function getSharedOcrWorker() {
+  if (!sharedOcrWorkerPromise) {
+    sharedOcrWorkerPromise = Tesseract.createWorker("eng", 1, {
+      workerPath: "/vendor/worker.min.js",
+      corePath: "/vendor/core",
+      langPath: "/vendor/lang/4.0.0_best_int",
+      gzip: true,
+      logger: (message) => {
+        if (message.status === "loading tesseract core") activeOcrProgress("Starting the text reader…", 5);
+        else if (message.status === "loading language traineddata") activeOcrProgress("Preparing the English text reader…", 8 + (message.progress || 0) * 12);
+        else if (message.status === "recognizing text") activeOcrProgress(`Reading words · pass ${message.pass || 1}…`, 30 + (message.progress || 0) * 48);
+      },
+    }).catch((error) => {
+      sharedOcrWorkerPromise = null;
+      throw error;
+    });
+  }
+  return sharedOcrWorkerPromise;
+}
+
+function readTextWithOcr(file, onProgress = () => {}, options = {}) {
+  const task = ocrTaskQueue.then(() => runTextWithOcr(file, onProgress, options));
+  ocrTaskQueue = task.catch(() => {});
+  return task;
+}
+
+async function runTextWithOcr(file, onProgress = () => {}, options = {}) {
   if (!window.Tesseract || !Tesseract.createWorker) throw new Error("The local OCR files could not load. Restart TextLens and try again.");
+  activeOcrProgress = onProgress;
   onProgress("Enhancing the screenshot…", 3);
   const images = await prepareOcrImages(file);
   let pass = 0;
-  const passCount = 3;
-  const worker = await Tesseract.createWorker("eng", 1, {
-    workerPath: "/vendor/worker.min.js",
-    corePath: "/vendor/core",
-    langPath: "/vendor/lang/4.0.0_best_int",
-    gzip: true,
-    logger: (message) => {
-      if (message.status === "loading tesseract core") onProgress("Starting the text reader…", 5);
-      else if (message.status === "loading language traineddata") onProgress("Preparing the English text reader…", 8 + (message.progress || 0) * 12);
-      else if (message.status === "recognizing text") onProgress(`Reading words · pass ${pass + 1} of ${passCount}…`, 22 + ((pass + (message.progress || 0)) / passCount) * 55);
-    },
-  });
-  try {
-    await worker.setParameters({ preserve_interword_spaces: "1", user_defined_dpi: "300" });
-    const psm = Tesseract.PSM || {};
-    const runs = [
-      { image: images.grayscale, mode: psm.AUTO ?? "3" },
-      { image: images.grayscale, mode: psm.SPARSE_TEXT ?? "11" },
-      { image: images.color, mode: psm.AUTO ?? "3" },
-    ];
-    let best = { text: "", score: -1, confidence: 0 };
-    for (let i = 0; i < runs.length; i++) {
-      pass = i;
-      await worker.setParameters({ tessedit_pageseg_mode: String(runs[i].mode), preserve_interword_spaces: "1", user_defined_dpi: "300" });
-      const result = await worker.recognize(runs[i].image);
-      const text = (result.data.text || "").trim();
-      const confidence = Number(result.data.confidence) || (text ? 45 : 0);
-      const usefulLength = text.replace(/\s/g, "").length;
-      const score = confidence * (0.75 + 0.25 * Math.min(usefulLength / 100, 1));
-      if (text && score > best.score) best = { text, score, confidence };
-    }
-    onProgress(best.text ? `Text read · ${Math.round(best.confidence)}% confidence` : "No clear text found · saving the screenshot anyway", 80);
-    return best;
-  } finally {
-    await worker.terminate();
+  const passCount = options.fast ? 2 : 3;
+  const worker = await getSharedOcrWorker();
+  await worker.setParameters({ preserve_interword_spaces: "1", user_defined_dpi: "300" });
+  const psm = Tesseract.PSM || {};
+  const runs = options.fast
+    ? [
+        { image: images.grayscale, mode: psm.AUTO ?? "3" },
+        { image: images.grayscale, mode: psm.SPARSE_TEXT ?? "11" },
+      ]
+    : [
+        { image: images.grayscale, mode: psm.AUTO ?? "3" },
+        { image: images.grayscale, mode: psm.SPARSE_TEXT ?? "11" },
+        { image: images.color, mode: psm.AUTO ?? "3" },
+      ];
+  let best = { text: "", score: -1, confidence: 0 };
+  for (let i = 0; i < runs.length; i++) {
+    if (options.fast && i > 0 && best.confidence >= 60 && best.text.replace(/\s/g, "").length >= 10) break;
+    pass = i;
+    onProgress(`Reading words · pass ${pass + 1} of ${passCount}…`, 22 + (pass / passCount) * 55);
+    await worker.setParameters({ tessedit_pageseg_mode: String(runs[i].mode), preserve_interword_spaces: "1", user_defined_dpi: "300" });
+    const result = await worker.recognize(runs[i].image);
+    const text = (result.data.text || "").trim();
+    const confidence = Number(result.data.confidence) || (text ? 45 : 0);
+    const usefulLength = text.replace(/\s/g, "").length;
+    const score = confidence * (0.75 + 0.25 * Math.min(usefulLength / 100, 1));
+    if (text && score > best.score) best = { text, score, confidence };
   }
+  onProgress(best.text ? `Text read · ${Math.round(best.confidence)}% confidence` : "No clear text was found · saving the screenshot", 80);
+  return best;
 }
 
 // ── UPLOAD SUBMIT ────────────────────────────────────────────────
 $("#upload-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   if (!selectedFile) return showError("Choose a photo to get started.");
+  const generation = profileGeneration;
+  const uploadUser = currentUser;
+  const uploadFile = selectedFile;
   setBusy(true);
   $("#upload-error").hidden = true;
   let ocrText = "";
   try {
-    const result = await readTextWithOcr(selectedFile, updateProgress);
+    const result = await readTextWithOcr(uploadFile, (label, percent) => {
+      if (generation === profileGeneration) updateProgress(label, percent);
+    });
+    if (generation !== profileGeneration || !uploadUser) return;
     ocrText = result.text;
     updateProgress("Adding your photo to the library…", 82);
-    const image = await fileAsBase64(selectedFile);
+    const image = await fileAsBase64(uploadFile);
+    if (generation !== profileGeneration) return;
     const response = await fetch("/api/photos", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ image, mimeType: selectedFile.type, name: selectedFile.name,
-        owner: currentUser.username, text: ocrText }),
+      body: JSON.stringify({ image, mimeType: uploadFile.type, name: uploadFile.name,
+        owner: uploadUser.username, text: ocrText }),
     });
     const data = await response.json();
+    if (generation !== profileGeneration) return;
     if (!response.ok) throw new Error(data.error || "This photo could not be shared.");
     updateProgress("Your screenshot is ready to find.", 100);
     setTimeout(() => {

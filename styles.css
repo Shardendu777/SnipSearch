@@ -37,6 +37,15 @@ body{background:var(--brown);color:var(--ink);font-family:var(--sans);-webkit-fo
 
 /* ── LIBRARY tab ── */
 .library-inner{padding-top:40px;padding-bottom:40px;display:flex;flex-direction:column}
+.settings-inner{max-width:760px;padding-top:70px;padding-bottom:40px}
+.settings-inner h2{font:600 30px var(--display);letter-spacing:-.8px;margin:13px 0 8px;color:#efeff1}
+.settings-lede,.settings-note{font-size:12px;line-height:1.75;color:#99999f;max-width:620px}
+.settings-card{margin-top:28px;padding:24px;background:linear-gradient(145deg,#151517,#0c0c0e);border:1px solid #3e3e43;border-radius:12px;box-shadow:0 18px 50px #0007}
+.settings-copy strong{font-size:14px;color:#efeff1}
+.settings-copy p{font-size:11px;line-height:1.7;color:#99999f;max-width:560px;margin:8px 0 0}
+.settings-actions{display:flex;flex-wrap:wrap;gap:9px;margin-top:20px}
+.settings-status{min-height:16px;margin:15px 0 0;font-size:10px;line-height:1.6;color:#ff956e}
+.settings-note{font-size:10px;margin-top:16px}
 
 /* ── UPLOADS tab ── */
 .uploads-inner{display:flex;flex-direction:column;justify-content:center;align-items:center;min-height:100%;max-width:520px;padding-top:40px;padding-bottom:40px}
@@ -100,6 +109,8 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
 .library-controls{display:flex;align-items:center;gap:16px}
 .result-count{font-size:10px;color:#d7ba7d}
 .photo-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:17px}
+.gallery-pagination{display:flex;align-items:center;justify-content:center;gap:14px;padding:24px 0 8px}
+.gallery-page-summary{font-size:10px;color:#99999f}
 .photo-tile{min-width:0;background:#392410;border:1px solid #664520;border-radius:6px;overflow:hidden;cursor:pointer;transition:transform .2s,border-color .2s,box-shadow .2s}
 .photo-tile:hover{transform:translateY(-3px);border-color:var(--gold-soft);box-shadow:0 12px 26px #0003}
 .tile-image{height:205px;position:relative;background:#201407;overflow:hidden}
@@ -256,6 +267,7 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
 body{background:#050506;color:#f4f4f5}
 .topbar{background:#080809ef;border-bottom-color:#ffffff17;box-shadow:0 8px 35px #0009}
 .brand-mark{background:linear-gradient(145deg,#f1f1f2,#77777d 55%,#222226);color:#151517;border:1px solid #ffffff7a}
+.brand-mark img{display:block;width:100%;height:100%;object-fit:contain}
 .brand-accent,.nav-link:hover,.nav-link.active{color:#ff7545}
 .nav-link{color:#96969a}
 .logout-button{border-color:#3c3c40;color:#bebec1;background:#101012}

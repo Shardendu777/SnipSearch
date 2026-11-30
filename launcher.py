@@ -9,7 +9,14 @@ import time
 import ctypes
 import webview
 
-from server import DATA_DIR, Handler, TextLensHTTPServer, connect_db
+from server import DATA_DIR, Handler, TextLensHTTPServer, cleanup_folder_photo_copies, connect_db
+
+
+class DesktopBridge:
+    def choose_screenshot_folder(self):
+        """Ask Windows which folder TextLens may read for screenshots."""
+        selected = webview.windows[0].create_file_dialog(webview.FOLDER_DIALOG, allow_multiple=False)
+        return selected[0] if selected else None
 
 
 def show_error(message: str) -> None:
@@ -21,6 +28,7 @@ def main() -> None:
     logging.basicConfig(filename=str(DATA_DIR / "textlens.log"), level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(message)s")
     connect_db().close()
+    cleanup_folder_photo_copies()
     try:
         http_server = TextLensHTTPServer(("127.0.0.1", 0), Handler)
     except OSError as error:
@@ -68,6 +76,7 @@ def main() -> None:
             width=1240,
             height=800,
             resizable=False,
+            js_api=DesktopBridge(),
         )
         webview.start(gui="edgechromium")
     except Exception as error:

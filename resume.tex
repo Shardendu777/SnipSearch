@@ -1,0 +1,94 @@
+\documentclass[10pt,letterpaper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=0.58in]{geometry}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage[hidelinks]{hyperref}
+\usepackage{microtype}
+
+\definecolor{teal}{HTML}{118C91}
+\definecolor{navy}{HTML}{17365D}
+\definecolor{rulegray}{HTML}{C8D0D8}
+
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0pt}
+\urlstyle{same}
+
+\titleformat{\section}
+  {\color{teal}\bfseries\small}
+  {}{0pt}{}
+  [\vspace{-2pt}\color{rulegray}\titlerule]
+\titlespacing*{\section}{0pt}{6pt}{3pt}
+
+\setlist[itemize]{
+  leftmargin=1.2em,
+  topsep=1pt,
+  itemsep=1pt,
+  parsep=0pt,
+  partopsep=0pt
+}
+
+\newcommand{\project}[2]{\textbf{#1}\hfill\textit{#2}\par}
+
+\begin{document}
+
+\begin{center}
+  {\LARGE\bfseries\color{navy} SHARDENDU KHALI}\par\vspace{3pt}
+  7983665474 $|$ \href{mailto:khalishardendu77@gmail.com}{khalishardendu77@gmail.com} $|$ Dehradun, Uttarakhand\par
+  LinkedIn $|$ GitHub $|$ LeetCode
+\end{center}
+\vspace{-7pt}
+
+\section{EDUCATION}
+\textbf{UPES, Dehradun}\par
+\textit{Expected Graduation: 2028}\par
+B.Tech in Artificial Intelligence \& Machine Learning $|$ CGPA: 8.67/10\par
+\textbf{Senior Secondary (Class XII)}\par
+Percentage: 82.8\%\par
+\textbf{Secondary (Class X)}\par
+Percentage: 94\%
+
+\section{EXPERIENCE}
+\textbf{Ennoia Softech Pvt. Ltd. --- Full Stack Engineer Intern}\hfill\textit{June--July 2026}
+\begin{itemize}
+  \item Contributed to frontend and backend development of the Samarth platform as a Full Stack Engineer.
+  \item Built and integrated a YOLO-based gun detection model, enabling real-time weapon detection from video and image input.
+  \item Collaborated with the team to deploy and test the detection model within the full-stack application, ensuring smooth integration between the ML component and the web platform.
+\end{itemize}
+
+\section{PROJECTS}
+\project{Weapon Detection System Using YOLO}{June--July 2026}
+\begin{itemize}
+  \item Trained a YOLO-based object detection model to identify weapons, including guns and knives, in real-time video and image feeds using a custom-labeled dataset.
+  \item Applied data augmentation and fine-tuning to improve detection accuracy across varying lighting conditions and angles.
+  \item Integrated the model with OpenCV for live camera-feed processing, enabling real-time alert generation upon weapon detection.
+\end{itemize}
+
+\project{Autonomous Drone Landing Zone Assessment}{Research Prototype}
+\begin{itemize}
+  \item Built a Kaggle-based semantic-segmentation prototype with DeepLabV3 and a ResNet-50 backbone to label aerial images as safe-ground proxy, obstacle, vegetation, or potentially moving.
+  \item Trained on synthetic AirSim imagery, then fine-tuned on real Semantic Drone Dataset (SDD) and AeroScapes imagery using dataset-specific label mapping.
+  \item Reported 80.56\% mean validation pixel accuracy and 0.5144 mean validation mIoU across SDD and AeroScapes; a separate held-out 40-image SDD project test split reported 75.58\% pixel accuracy.
+\end{itemize}
+
+\project{SnipSearch}{Offline-First Windows Screenshot Search App}
+\begin{itemize}
+  \item Built an offline-first Windows desktop app with Python, PyWebView, and Tesseract.js OCR to index and search screenshot text locally.
+  \item Implemented profile-scoped photo libraries and SQLite-backed storage; bundled the OCR engine and assets for standalone Windows distribution.
+\end{itemize}
+
+\section{TECHNICAL SKILLS}
+\textbf{Programming Languages \& Web:} Java, Python, SQL, HTML, CSS, JavaScript, Node.js\par
+\textbf{Tools \& Technologies:} Git, VS Code, MySQL, RAG frameworks, YOLO\par
+\textbf{Coursework \& Concepts:} Data Structures and Algorithms (DSA), OOP, DBMS, Machine Learning
+
+\section{ACHIEVEMENTS \& CERTIFICATIONS}
+\begin{itemize}
+  \item Completed the LeetCode 100 Days Challenge.
+\end{itemize}
+
+\end{document}
