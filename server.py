@@ -478,8 +478,12 @@ class Handler(BaseHTTPRequestHandler):
             known_paths = {row["source_path"] for row in db.execute(
                 "SELECT source_path FROM photos WHERE user_id = ? AND source_path IS NOT NULL", (user_id,)
             )}
+            folder_file_count = 0
             for path in root.rglob("*"):
-                if not path.is_file() or path.suffix.lower() not in IMAGE_EXTENSIONS:
+                if not path.is_file():
+                    continue
+                folder_file_count += 1
+                if path.suffix.lower() not in IMAGE_EXTENSIONS:
                     continue
                 try:
                     resolved = path.resolve(strict=True)
@@ -526,9 +530,21 @@ class Handler(BaseHTTPRequestHandler):
                 except OSError:
                     continue
             db.commit()
+            folder_rows = db.execute(
+                "SELECT source_path FROM photos WHERE user_id = ? AND source_path IS NOT NULL", (user_id,)
+            ).fetchall()
+            folder_photo_count = 0
+            for row in folder_rows:
+                try:
+                    source = Path(row["source_path"]).resolve(strict=True)
+                    if source.is_file() and (source == root or root in source.parents):
+                        folder_photo_count += 1
+                except OSError:
+                    continue
             db.close()
             removed_copies = cleanup_folder_photo_copies()
             self.send_json({"enabled": True, "added": added, "folderName": root.name,
+                            "folderFileCount": folder_file_count, "folderPhotoCount": folder_photo_count,
                             "pendingOcr": pending_ocr, "cleanedCopies": removed_copies})
         except (ValueError, OSError, json.JSONDecodeError, TypeError):
             self.send_json({"error": "Could not access that folder. Choose a folder you can open."}, 400)

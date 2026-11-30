@@ -15,6 +15,8 @@ let profileGeneration = 0;
 let activePhoto = null;
 let folderAccessEnabled = false;
 let folderScanInProgress = false;
+let folderFileCount = 0;
+let folderPhotoCount = 0;
 let folderOcrInProgress = false;
 let pendingFolderOcr = [];
 let queuedFolderOcrIds = new Set();
@@ -77,6 +79,8 @@ function showAuth() {
 function resetProfileView() {
   searchRequestId++;
   folderAccessEnabled = false;
+  folderFileCount = 0;
+  folderPhotoCount = 0;
   pendingFolderOcr = [];
   queuedFolderOcrIds = new Set();
   folderOcrSessionCompleted = 0;
@@ -211,6 +215,8 @@ async function scanScreenshotFolder(action = "scan", folderPath = "", options = 
     const added = data.added || [];
     const pending = data.pendingOcr || [];
     const cleanedCopies = Number(data.cleanedCopies) || 0;
+    folderFileCount = Number(data.folderFileCount) || 0;
+    folderPhotoCount = Number(data.folderPhotoCount) || 0;
     if (quietIfIdle && !added.length && !pending.length && !cleanedCopies) return;
     if (!folderOcrInProgress && pendingFolderOcr.length === 0) {
       folderOcrSessionCompleted = 0;
@@ -224,12 +230,12 @@ async function scanScreenshotFolder(action = "scan", folderPath = "", options = 
     }
     await loadPhotoIndex();
     if (pendingFolderOcr.length || folderOcrInProgress) {
-      showFolderScanStatus(`Reading ${folderOcrSessionCompleted + (folderOcrInProgress ? 1 : 0)} of ${folderOcrSessionTotal} pending photos · ${libraryTotal} in the gallery.`);
+      showFolderScanStatus(`Reading ${folderOcrSessionCompleted + (folderOcrInProgress ? 1 : 0)} of ${folderOcrSessionTotal} pending photos · ${folderPhotoCount} readable in folder · ${libraryTotal} in gallery.`);
       if (!folderOcrInProgress) void processFolderOcrQueue(generation);
     } else if (!quietIfIdle) {
       showFolderScanStatus(added.length
-        ? `Added ${added.length} new screenshots. There are ${libraryTotal} photos in the gallery.`
-        : "No new screenshots found. Your gallery is up to date.");
+        ? `Added ${added.length} new screenshots. ${folderFileCount} files found · ${folderPhotoCount} readable photos · ${libraryTotal} in gallery.`
+        : `No new screenshots. ${folderFileCount} files found · ${folderPhotoCount} readable photos · ${libraryTotal} in gallery.`);
     }
     if (cleanedCopies) {
       showFolderScanStatus(`Removed ${cleanedCopies} duplicate image ${cleanedCopies === 1 ? "copy" : "copies"} from TextLens storage.`);
@@ -251,7 +257,7 @@ async function processFolderOcrQueue(generation) {
     while (pendingFolderOcr.length) {
       if (generation !== profileGeneration) return;
       const photo = pendingFolderOcr.shift();
-      showFolderScanStatus(`Reading ${folderOcrSessionCompleted + 1} of ${folderOcrSessionTotal} pending photos · ${libraryTotal} in the gallery.`);
+      showFolderScanStatus(`Reading ${folderOcrSessionCompleted + 1} of ${folderOcrSessionTotal} pending photos · ${folderPhotoCount} readable in folder · ${libraryTotal} in gallery.`);
       try {
         const imageResponse = await fetch(photo.url);
         if (!imageResponse.ok) throw new Error("Could not open screenshot.");
@@ -277,7 +283,7 @@ async function processFolderOcrQueue(generation) {
     }
     if (generation !== profileGeneration) return;
     await refreshFolderSettings(false);
-    showFolderScanStatus(`Folder scan complete. ${libraryTotal} photos are available in the gallery.${failed ? ` ${failed} photos will be retried automatically.` : ""}`);
+    showFolderScanStatus(`Folder scan complete. ${folderFileCount} files found · ${folderPhotoCount} readable photos · ${libraryTotal} available in the gallery.${failed ? ` ${failed} photos will be retried automatically.` : ""}`);
   } finally {
     folderOcrInProgress = false;
     if (pendingFolderOcr.length && currentUser) void processFolderOcrQueue(profileGeneration);
