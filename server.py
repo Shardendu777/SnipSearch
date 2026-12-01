@@ -438,12 +438,40 @@ class Handler(BaseHTTPRequestHandler):
             db = connect_db()
             row = db.execute("SELECT folder_path FROM screenshot_settings WHERE user_id = ?", (user_id,)).fetchone()
             folder = row["folder_path"] if row else ""
-            if action == "disable":
-                db.execute("INSERT INTO screenshot_settings (user_id, folder_path, enabled) VALUES (?, ?, 0) "
-                           "ON CONFLICT(user_id) DO UPDATE SET enabled = 0", (user_id, folder))
+            if action in {"disable", "stop"}:
+                root = Path(folder).expanduser().resolve(strict=False) if folder else None
+                rows = db.execute(
+                    "SELECT id, filename, source_path FROM photos WHERE user_id = ? AND source_path IS NOT NULL",
+                    (user_id,),
+                ).fetchall()
+                remove_ids = []
+                remove_files = []
+                for photo in rows:
+                    try:
+                        source = Path(photo["source_path"]).resolve(strict=False)
+                        if root and source != root and root not in source.parents:
+                            continue
+                        if root:
+                            remove_ids.append(photo["id"])
+                            remove_files.append(photo["filename"])
+                    except (OSError, RuntimeError):
+                        continue
+                db.execute("UPDATE screenshot_settings SET enabled = 0 WHERE user_id = ?", (user_id,))
+                if remove_ids:
+                    db.executemany("DELETE FROM photos WHERE id = ? AND user_id = ?",
+                                   [(photo_id, user_id) for photo_id in remove_ids])
                 db.commit()
+                state = db.execute(
+                    "SELECT enabled FROM screenshot_settings WHERE user_id = ?", (user_id,)
+                ).fetchone()
                 db.close()
-                self.send_json({"enabled": False, "added": []})
+                for filename in remove_files:
+                    if re.fullmatch(r"[a-f0-9]{32}\.(jpg|png|webp|gif)", filename):
+                        try:
+                            (PHOTO_DIR / filename).unlink(missing_ok=True)
+                        except OSError:
+                            logging.warning("Could not remove stopped folder photo %s", filename)
+                self.send_json({"enabled": bool(state and state["enabled"]), "removedPhotos": len(remove_ids)})
                 return
             if action == "select":
                 selected = str(payload.get("folderPath", ""))

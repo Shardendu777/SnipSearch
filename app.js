@@ -14,6 +14,7 @@ let searchRequestId = 0;
 let profileGeneration = 0;
 let activePhoto = null;
 let folderAccessEnabled = false;
+let folderConfigured = false;
 let folderScanInProgress = false;
 let folderFileCount = 0;
 let folderPhotoCount = 0;
@@ -22,6 +23,7 @@ let pendingFolderOcr = [];
 let queuedFolderOcrIds = new Set();
 let folderOcrSessionCompleted = 0;
 let folderOcrSessionTotal = 0;
+let folderOcrRunId = 0;
 
 // ── TAB MANAGEMENT ──────────────────────────────────────────────
 const TAB_IDS = ["discover", "gallery", "settings"];
@@ -79,10 +81,13 @@ function showAuth() {
 function resetProfileView() {
   searchRequestId++;
   folderAccessEnabled = false;
+  folderConfigured = false;
   folderFileCount = 0;
   folderPhotoCount = 0;
+  folderOcrInProgress = false;
   pendingFolderOcr = [];
   queuedFolderOcrIds = new Set();
+  folderOcrRunId++;
   folderOcrSessionCompleted = 0;
   folderOcrSessionTotal = 0;
   photos = [];
@@ -143,14 +148,13 @@ async function refreshFolderSettings(scanOnStart = false) {
     const setting = await response.json();
     const enabled = Boolean(setting.enabled);
     folderAccessEnabled = enabled;
+    folderConfigured = Boolean(setting.folderName);
     $("#folder-access-title").textContent = enabled ? `Access is on · ${setting.folderName || "selected folder"}` : "Folder access is off";
     $("#folder-access-description").textContent = enabled
       ? "TextLens automatically reads new supported images from this folder and adds each one after it is read, without copying it into the app."
       : "Your manually uploaded photos are always available. Choose a folder to read screenshots directly without copying them into TextLens.";
     $("#enable-folder-access").hidden = enabled;
-    $("#change-folder").hidden = !setting.folderName;
-    $("#scan-folder-now").hidden = !enabled;
-    $("#disable-folder-access").hidden = !enabled;
+    updateFolderActionButtons();
     if (scanOnStart && enabled && generation === profileGeneration) {
       await scanScreenshotFolder("scan", "", { quietIfIdle: true });
     }
@@ -186,13 +190,20 @@ function showFolderScanStatus(message) {
   }
 }
 
+function updateFolderActionButtons() {
+  const reading = folderOcrInProgress || pendingFolderOcr.length > 0;
+  $("#enable-folder-access").hidden = folderAccessEnabled || reading;
+  $("#stop-folder-reading").hidden = !reading;
+  $("#disable-folder-access").hidden = !folderConfigured || !folderAccessEnabled || reading;
+}
+
 async function scanScreenshotFolder(action = "scan", folderPath = "", options = {}) {
   if (folderScanInProgress) return;
   folderScanInProgress = true;
   const generation = profileGeneration;
   const quietIfIdle = Boolean(options.quietIfIdle);
   if (!quietIfIdle) showFolderScanStatus("Checking the selected folder for new screenshots…");
-  const buttons = [$("#enable-folder-access"), $("#change-folder"), $("#scan-folder-now"), $("#disable-folder-access")];
+  const buttons = [$("#enable-folder-access"), $("#stop-folder-reading"), $("#disable-folder-access")];
   buttons.forEach((button) => { button.disabled = true; });
   try {
     const response = await fetch("/api/screenshot-folder", {
@@ -202,11 +213,16 @@ async function scanScreenshotFolder(action = "scan", folderPath = "", options = 
     const data = await response.json();
     if (generation !== profileGeneration) return;
     if (!response.ok) throw new Error(data.error || "Could not read that folder.");
-    if (action === "disable") {
+    if (["disable", "stop"].includes(action)) {
       folderAccessEnabled = false;
       pendingFolderOcr = [];
       queuedFolderOcrIds = new Set();
-      showFolderScanStatus("Folder access is off. Manually uploaded photos remain in your gallery.");
+      folderOcrInProgress = false;
+      if (action === "stop") {
+        showFolderScanStatus(`Stopped reading. Removed ${Number(data.removedPhotos) || 0} folder photos from your gallery.`);
+      } else {
+        showFolderScanStatus(`Folder access is off. Removed ${Number(data.removedPhotos) || 0} folder photos from your gallery. Manually uploaded photos remain.`);
+      }
       await refreshFolderSettings(false);
       await loadPhotoIndex();
       await refreshLoadedPhotos();
@@ -230,6 +246,7 @@ async function scanScreenshotFolder(action = "scan", folderPath = "", options = 
     }
     await loadPhotoIndex();
     if (pendingFolderOcr.length || folderOcrInProgress) {
+      updateFolderActionButtons();
       showFolderScanStatus(`Reading ${folderOcrSessionCompleted + (folderOcrInProgress ? 1 : 0)} of ${folderOcrSessionTotal} pending photos · ${folderPhotoCount} readable in folder · ${libraryTotal} in gallery.`);
       if (!folderOcrInProgress) void processFolderOcrQueue(generation);
     } else if (!quietIfIdle) {
@@ -246,26 +263,29 @@ async function scanScreenshotFolder(action = "scan", folderPath = "", options = 
   } finally {
     folderScanInProgress = false;
     buttons.forEach((button) => { button.disabled = false; });
+    updateFolderActionButtons();
   }
 }
 
 async function processFolderOcrQueue(generation) {
   if (folderOcrInProgress) return;
   folderOcrInProgress = true;
+  const runId = folderOcrRunId;
+  updateFolderActionButtons();
   let failed = 0;
   try {
     while (pendingFolderOcr.length) {
-      if (generation !== profileGeneration) return;
+      if (generation !== profileGeneration || runId !== folderOcrRunId) return;
       const photo = pendingFolderOcr.shift();
       showFolderScanStatus(`Reading ${folderOcrSessionCompleted + 1} of ${folderOcrSessionTotal} pending photos · ${folderPhotoCount} readable in folder · ${libraryTotal} in gallery.`);
       try {
         const imageResponse = await fetch(photo.url);
         if (!imageResponse.ok) throw new Error("Could not open screenshot.");
         const blob = await imageResponse.blob();
-        if (generation !== profileGeneration) return;
+        if (generation !== profileGeneration || runId !== folderOcrRunId) return;
         const file = new File([blob], photo.name || "screenshot.png", { type: blob.type || "image/png" });
         const result = await readTextWithOcr(file, () => {}, { fast: true });
-        if (generation !== profileGeneration) return;
+        if (generation !== profileGeneration || runId !== folderOcrRunId) return;
         const ocrResponse = await fetch(`/api/photos/${photo.id}/ocr`, {
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ text: result.text }),
@@ -281,13 +301,26 @@ async function processFolderOcrQueue(generation) {
         folderOcrSessionCompleted++;
       }
     }
-    if (generation !== profileGeneration) return;
+    if (generation !== profileGeneration || runId !== folderOcrRunId) return;
     await refreshFolderSettings(false);
     showFolderScanStatus(`Folder scan complete. ${folderFileCount} files found · ${folderPhotoCount} readable photos · ${libraryTotal} available in the gallery.${failed ? ` ${failed} photos will be retried automatically.` : ""}`);
   } finally {
-    folderOcrInProgress = false;
+    if (runId === folderOcrRunId) folderOcrInProgress = false;
+    updateFolderActionButtons();
     if (pendingFolderOcr.length && currentUser) void processFolderOcrQueue(profileGeneration);
   }
+}
+
+async function updateFolderPhotos(action) {
+  if (folderScanInProgress) return;
+  folderOcrRunId++;
+  pendingFolderOcr = [];
+  queuedFolderOcrIds = new Set();
+  folderOcrInProgress = false;
+  folderOcrSessionCompleted = 0;
+  folderOcrSessionTotal = 0;
+  updateFolderActionButtons();
+  await scanScreenshotFolder(action);
 }
 
 // Check for new files in the selected folder while the user's library is open.
@@ -299,9 +332,8 @@ window.setInterval(() => {
 }, 5000);
 
 $("#enable-folder-access").addEventListener("click", chooseScreenshotFolder);
-$("#change-folder").addEventListener("click", chooseScreenshotFolder);
-$("#scan-folder-now").addEventListener("click", () => scanScreenshotFolder("scan"));
-$("#disable-folder-access").addEventListener("click", () => scanScreenshotFolder("disable"));
+$("#stop-folder-reading").addEventListener("click", () => updateFolderPhotos("stop"));
+$("#disable-folder-access").addEventListener("click", () => updateFolderPhotos("disable"));
 
 // ── UTILITIES ───────────────────────────────────────────────────
 function escapeHtml(value = "") {

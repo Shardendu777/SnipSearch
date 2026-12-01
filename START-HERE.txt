@@ -3,7 +3,7 @@ TextLens Offline for Windows
 1. Double-click TextLens.exe to open the app in its own window.
 2. Enter a profile name (3-24 letters, numbers, or underscores).
 3. Choose a screenshot to save it, then search for words in its text.
-4. In Settings, optionally choose a screenshot folder for automatic imports. You can turn folder access off at any time; manual uploads remain available.
+4. In Settings, optionally choose a screenshot folder for automatic imports. While photos are being read, Stop cancels the scan, turns off access, and removes that folder's photos from the gallery. When reading is idle, Turn off access also removes that folder's photos; manual uploads remain available.
 5. Profiles, manual uploads, and searchable text are stored in the data folder beside TextLens.exe. Folder photos stay in their original folder and are read there.
 
 OCR works offline. Photos and profile data are not sent to a website or server.
